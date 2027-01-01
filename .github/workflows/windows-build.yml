@@ -21,7 +21,7 @@ jobs:
 
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -44,7 +44,7 @@ jobs:
           Copy-Item "target/x86_64-pc-windows-msvc/release/alt-monitor.exe" "dist/ALT-MONITOR.exe"
 
       - name: Upload executable artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ALT-MONITOR-windows-x64
           path: dist/ALT-MONITOR.exe
