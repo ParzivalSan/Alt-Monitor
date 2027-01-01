@@ -1,15 +1,90 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+use std::ffi::OsString;
+use std::os::windows::ffi::OsStringExt;
+
+use windows::core::PCWSTR;
+use windows::Win32::Graphics::Gdi::{
+    EnumDisplayDevicesW, DISPLAY_DEVICEW, DISPLAY_DEVICE_ATTACHED_TO_DESKTOP,
+};
 
 fn main() {
-    println!("ALT+MONITOR - display profile manager");
-    println!("The Windows CCD capture/restore engine is coming next.");
+    println!("ALT+MONITOR — connected displays");
+    println!("--------------------------------");
+
+    match list_displays() {
+        Ok(displays) if displays.is_empty() => {
+            println!("No display devices were returned by Windows.");
+        }
+        Ok(displays) => {
+            for (index, display) in displays.iter().enumerate() {
+                println!("{}. {}", index + 1, display.name);
+                println!("   Device: {}", display.device);
+                println!(
+                    "   Status: {}",
+                    if display.attached { "Connected to desktop" } else { "Detected, not attached" }
+                );
+            }
+            println!("\n{} display device(s) found.", displays.len());
+        }
+        Err(error) => {
+            eprintln!("Could not enumerate displays: {error}");
+            std::process::exit(1);
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct DisplayInfo {
+    name: String,
+    device: String,
+    attached: bool,
+}
+
+fn list_displays() -> windows::core::Result<Vec<DisplayInfo>> {
+    let mut displays = Vec::new();
+    let mut index = 0;
+
+    loop {
+        let mut device = DISPLAY_DEVICEW {
+            cb: std::mem::size_of::<DISPLAY_DEVICEW>() as u32,
+            ..Default::default()
+        };
+
+        // SAFETY: device is writable and cb contains the required structure size.
+        let found = unsafe {
+            EnumDisplayDevicesW(PCWSTR::null(), index, &mut device, 0)
+        };
+
+        if !found.as_bool() {
+            break;
+        }
+
+        displays.push(DisplayInfo {
+            name: wide_to_string(&device.DeviceString),
+            device: wide_to_string(&device.DeviceName),
+            attached: (device.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != 0,
+        });
+        index += 1;
+    }
+
+    Ok(displays)
+}
+
+fn wide_to_string(value: &[u16]) -> String {
+    let end = value.iter().position(|character| *character == 0).unwrap_or(value.len());
+    OsString::from_wide(&value[..end]).to_string_lossy().into_owned()
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
-    fn application_starts() {
-        // Keeps a basic test target in place for the initial CI pipeline.
-        assert_eq!(2 + 2, 4);
+    fn wide_string_stops_at_null_terminator() {
+        assert_eq!(wide_to_string(&[65, 66, 0, 67]), "AB");
+    }
+
+    #[test]
+    fn empty_wide_string_is_empty() {
+        assert_eq!(wide_to_string(&[0]), "");
     }
 }
