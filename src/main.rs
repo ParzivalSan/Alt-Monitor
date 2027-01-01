@@ -4,6 +4,7 @@ use std::os::windows::ffi::OsStringExt;
 use windows::core::PCWSTR;
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayDevicesW, DISPLAY_DEVICEW, DISPLAY_DEVICE_ATTACHED_TO_DESKTOP,
+    DISPLAY_DEVICE_STATE_FLAGS,
 };
 
 fn main() {
@@ -61,7 +62,7 @@ fn list_displays() -> windows::core::Result<Vec<DisplayInfo>> {
         displays.push(DisplayInfo {
             name: wide_to_string(&device.DeviceString),
             device: wide_to_string(&device.DeviceName),
-            attached: (device.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != 0,
+            attached: (device.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != DISPLAY_DEVICE_STATE_FLAGS(0),
         });
         index += 1;
     }
