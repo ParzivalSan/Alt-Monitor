@@ -3,6 +3,8 @@ use std::os::windows::ffi::OsStringExt;
 
 use eframe::egui;
 mod profiles;\n\nuse profiles::{Hotkey, ProfileStore, SavedDisplay};\nuse windows::core::PCWSTR;
+use tray_icon::{menu::{Menu, MenuItem}, Icon, TrayIcon, TrayIconBuilder};
+use muda::MenuEvent;
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayDevicesW, EnumDisplaySettingsW, DEVMODEW, DISPLAY_DEVICEW,
     DISPLAY_DEVICE_ATTACHED_TO_DESKTOP, DISPLAY_DEVICE_STATE_FLAGS, ENUM_CURRENT_SETTINGS,
@@ -47,6 +49,7 @@ struct MonitorApp {
 impl MonitorApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         apply_cyberpunk_theme(&cc.egui_ctx);
+        let (tray_icon, tray_show_id, tray_exit_id) = create_tray_icon();
         let mut app = Self {
             displays: Vec::new(),
             selected: 0,
@@ -78,6 +81,19 @@ impl MonitorApp {
 
 impl eframe::App for MonitorApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        while let Ok(event) = MenuEvent::receiver().try_recv() {
+            if event.id == self.tray_show_id {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            } else if event.id == self.tray_exit_id {
+                self.exit_requested = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
+        if ctx.input(|input| input.viewport().close_requested()) && !self.exit_requested {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        }
         egui::TopBottomPanel::top("top_bar")
             .exact_height(76.0)
             .frame(egui::Frame::new().fill(egui::Color32::from_rgb(7, 10, 25)))
@@ -294,6 +310,26 @@ impl eframe::App for MonitorApp {
                 ui.label(egui::RichText::new("CTRL+ALT+MONITOR  /  LOCAL DISPLAY TELEMETRY").size(9.0).color(MUTED));
             });
     }
+}
+
+fn create_tray_icon() -> (Option<TrayIcon>, muda::MenuId, muda::MenuId) {
+    let menu = Menu::new();
+    let show = MenuItem::new("Abrir CTRL+ALT+MONITOR", true, None);
+    let exit = MenuItem::new("Salir", true, None);
+    let show_id = show.id().clone();
+    let exit_id = exit.id().clone();
+    let _ = menu.append(&show);
+    let _ = menu.append(&exit);
+    let pixels = vec![
+        0,235,245,255, 0,235,245,255, 0,235,245,255, 0,235,245,255,
+        0,235,245,255, 8,12,29,255, 8,12,29,255, 0,235,245,255,
+        0,235,245,255, 8,12,29,255, 8,12,29,255, 0,235,245,255,
+        0,235,245,255, 0,235,245,255, 0,235,245,255, 0,235,245,255,
+    ];
+    let tray = Icon::from_rgba(pixels, 4, 4).ok().and_then(|icon| {
+        TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip("CTRL+ALT+MONITOR").with_icon(icon).build().ok()
+    });
+    (tray, show_id, exit_id)
 }
 
 const CYAN: egui::Color32 = egui::Color32::from_rgb(0, 235, 245);
