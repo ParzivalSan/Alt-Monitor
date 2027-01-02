@@ -121,3 +121,50 @@ pub fn apply(snapshot: &CcdSnapshot) -> Result<(), String> {
         Err(format!("Windows no pudo restaurar el perfil de pantallas (errores CCD: {first} y {second})."))
     }
 }
+
+/// Returns Windows' EDID-derived friendly monitor names keyed by the GDI source
+/// name (for example \\.\DISPLAY2). This is more reliable than the legacy
+/// EnumDisplayDevices child DeviceString, which often reports "Generic PnP Monitor".
+pub fn monitor_friendly_names() -> std::collections::HashMap<String, String> {
+    let mut names = std::collections::HashMap::new();
+    let Ok((paths, _)) = query(QDC_ONLY_ACTIVE_PATHS) else { return names };
+
+    for path in paths {
+        let mut source = DISPLAYCONFIG_SOURCE_DEVICE_NAME {
+            header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
+                r#type: DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+                size: std::mem::size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>() as u32,
+                adapterId: path.sourceInfo.adapterId,
+                id: path.sourceInfo.id,
+            },
+            ..Default::default()
+        };
+        if unsafe { DisplayConfigGetDeviceInfo(&mut source.header) } != 0 {
+            continue;
+        }
+
+        let mut target = DISPLAYCONFIG_TARGET_DEVICE_NAME {
+            header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
+                r#type: DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
+                size: std::mem::size_of::<DISPLAYCONFIG_TARGET_DEVICE_NAME>() as u32,
+                adapterId: path.targetInfo.adapterId,
+                id: path.targetInfo.id,
+            },
+            ..Default::default()
+        };
+        if unsafe { DisplayConfigGetDeviceInfo(&mut target.header) } != 0 {
+            continue;
+        }
+
+        let source_name = String::from_utf16_lossy(
+            &source.viewGdiDeviceName[..source.viewGdiDeviceName.iter().position(|c| *c == 0).unwrap_or(source.viewGdiDeviceName.len())]
+        );
+        let friendly = String::from_utf16_lossy(
+            &target.monitorFriendlyDeviceName[..target.monitorFriendlyDeviceName.iter().position(|c| *c == 0).unwrap_or(target.monitorFriendlyDeviceName.len())]
+        );
+        if !source_name.is_empty() && !friendly.trim().is_empty() {
+            names.insert(source_name.to_ascii_uppercase(), friendly);
+        }
+    }
+    names
+}
