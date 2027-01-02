@@ -1,57 +1,340 @@
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 
+use eframe::egui;
 use windows::core::PCWSTR;
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayDevicesW, EnumDisplaySettingsW, DEVMODEW, DISPLAY_DEVICEW,
     DISPLAY_DEVICE_ATTACHED_TO_DESKTOP, DISPLAY_DEVICE_STATE_FLAGS, ENUM_CURRENT_SETTINGS,
 };
 
-fn main() {
-    println!("CTRL+ALT+MONITOR — connected displays");
-    println!("--------------------------------");
+fn main() -> eframe::Result {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1180.0, 760.0])
+            .with_min_inner_size([900.0, 620.0]),
+        ..Default::default()
+    };
 
-    match list_displays() {
-        Ok(displays) if displays.is_empty() => {
-            println!("No display devices were returned by Windows.");
-        }
-        Ok(displays) => {
-            for (index, display) in displays.iter().enumerate() {
-                println!("{}. {}", index + 1, display.name);
-                println!("   Device: {}", display.device);
-                println!(
-                    "   Status: {}",
-                    if display.attached { "Connected to desktop" } else { "Detected, not attached" }
-                );
-                if let Some(mode) = &display.current_mode {
-                    println!("   Resolution: {} × {}", mode.width, mode.height);
-                    println!("   Refresh rate: {}", format_refresh_rate(mode.refresh_rate));
-                } else {
-                    println!("   Current mode: unavailable");
-                }
-            }
-            println!("\n{} display device(s) found.", displays.len());
-        }
-        Err(error) => {
-            eprintln!("Could not enumerate displays: {error}");
-            std::process::exit(1);
-        }
-    }
+    eframe::run_native(
+        "CTRL+ALT+MONITOR",
+        options,
+        Box::new(|cc| Ok(Box::new(MonitorApp::new(cc)))),
+    )
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct DisplayMode {
     width: u32,
     height: u32,
     refresh_rate: u32,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct DisplayInfo {
     name: String,
     device: String,
     attached: bool,
     current_mode: Option<DisplayMode>,
+}
+
+struct MonitorApp {
+    displays: Vec<DisplayInfo>,
+    selected: usize,
+    error: Option<String>,
+}
+
+impl MonitorApp {
+    fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        apply_cyberpunk_theme(&cc.egui_ctx);
+        let mut app = Self {
+            displays: Vec::new(),
+            selected: 0,
+            error: None,
+        };
+        app.refresh();
+        app
+    }
+
+    fn refresh(&mut self) {
+        match list_displays() {
+            Ok(displays) => {
+                self.displays = displays;
+                if self.displays.is_empty() {
+                    self.selected = 0;
+                } else {
+                    self.selected = self.selected.min(self.displays.len() - 1);
+                }
+                self.error = None;
+            }
+            Err(error) => self.error = Some(error.to_string()),
+        }
+    }
+
+    fn selected_display(&self) -> Option<&DisplayInfo> {
+        self.displays.get(self.selected)
+    }
+}
+
+impl eframe::App for MonitorApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        egui::TopBottomPanel::top("top_bar")
+            .exact_height(76.0)
+            .frame(egui::Frame::new().fill(egui::Color32::from_rgb(7, 10, 25)))
+            .show(ctx, |ui| {
+                ui.horizontal_centered(|ui| {
+                    ui.add_space(18.0);
+                    ui.label(egui::RichText::new("▣").size(34.0).color(CYAN));
+                    ui.add_space(12.0);
+                    ui.label(
+                        egui::RichText::new("CTRL+ALT+MONITOR")
+                            .size(25.0)
+                            .strong()
+                            .color(egui::Color32::WHITE),
+                    );
+                    ui.add_space(12.0);
+                    ui.label(egui::RichText::new("DISPLAY CONTROL SYSTEM").size(10.0).color(MUTED));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.add_space(18.0);
+                        if neon_button(ui, "⟳  ACTUALIZAR", CYAN).clicked() {
+                            self.refresh();
+                        }
+                        ui.label(egui::RichText::new("● ONLINE").size(11.0).color(GREEN));
+                    });
+                });
+            });
+
+        egui::SidePanel::left("navigation")
+            .resizable(false)
+            .exact_width(190.0)
+            .frame(egui::Frame::new().fill(egui::Color32::from_rgb(8, 12, 29)))
+            .show(ctx, |ui| {
+                ui.add_space(28.0);
+                ui.label(egui::RichText::new("WORKSPACE").size(10.0).strong().color(MUTED));
+                ui.add_space(14.0);
+                nav_item(ui, "▣", "Monitores", true);
+                nav_item(ui, "▤", "Perfiles", false);
+                nav_item(ui, "⚙", "Ajustes", false);
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                    ui.add_space(12.0);
+                    ui.label(egui::RichText::new("BUILD  0.1.0  //  PREVIEW").size(9.0).color(MUTED));
+                    ui.label(egui::RichText::new("SYSTEM STATUS").size(10.0).color(MAGENTA));
+                });
+            });
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(egui::Color32::from_rgb(5, 8, 20)))
+            .show(ctx, |ui| {
+                ui.add_space(22.0);
+                ui.horizontal(|ui| {
+                    ui.vertical(|ui| {
+                        ui.label(egui::RichText::new("Monitores").size(28.0).strong().color(egui::Color32::WHITE));
+                        ui.label(egui::RichText::new("Gestiona tus pantallas y consulta su configuración actual").size(13.0).color(MUTED));
+                    });
+                });
+                ui.add_space(20.0);
+
+                if let Some(error) = &self.error {
+                    ui.colored_label(MAGENTA, format!("No se pudieron consultar las pantallas: {error}"));
+                }
+
+                ui.columns(2, |columns| {
+                    let left = &mut columns[0];
+                    section_header(left, "TOPOLOGÍA DE PANTALLAS", CYAN);
+                    cyber_panel(left, |ui| {
+                        ui.set_min_height(270.0);
+                        if self.displays.is_empty() {
+                            ui.centered_and_justified(|ui| {
+                                ui.label(egui::RichText::new("No se han detectado pantallas").color(MUTED).size(15.0));
+                            });
+                        } else {
+                            let count = self.displays.len();
+                            let available = ui.available_width();
+                            let gap = 12.0;
+                            let width = ((available - gap * (count.saturating_sub(1) as f32)) / count as f32).clamp(90.0, 260.0);
+                            ui.vertical_centered(|ui| {
+                                ui.add_space(45.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    for (index, display) in self.displays.iter().enumerate() {
+                                        let selected = index == self.selected;
+                                        let color = if selected { CYAN } else { VIOLET };
+                                        let mode = display.current_mode.as_ref();
+                                        let resolution = mode.map(|m| format!("{} × {}", m.width, m.height)).unwrap_or_else(|| "Modo no disponible".to_owned());
+                                        let refresh = mode.map(|m| format_refresh_rate(m.refresh_rate)).unwrap_or_else(|| "—".to_owned());
+                                        let response = ui.allocate_ui_with_layout(
+                                            egui::vec2(width, 145.0),
+                                            egui::Layout::top_down(egui::Align::Center),
+                                            |ui| {
+                                                let frame = egui::Frame::new()
+                                                    .fill(if selected { egui::Color32::from_rgb(9, 39, 54) } else { egui::Color32::from_rgb(20, 15, 42) })
+                                                    .stroke(egui::Stroke::new(if selected { 2.0 } else { 1.0 }, color))
+                                                    .corner_radius(egui::CornerRadius::same(8))
+                                                    .inner_margin(10.0);
+                                                frame.show(ui, |ui| {
+                                                    ui.set_min_size(egui::vec2(width - 20.0, 125.0));
+                                                    ui.label(egui::RichText::new(format!("MONITOR {}", index + 1)).size(11.0).strong().color(color));
+                                                    ui.add_space(18.0);
+                                                    ui.label(egui::RichText::new("▱").size(30.0).color(color));
+                                                    ui.label(egui::RichText::new(resolution).size(13.0).strong().color(egui::Color32::WHITE));
+                                                    ui.label(egui::RichText::new(refresh).size(11.0).color(MUTED));
+                                                });
+                                            },
+                                        ).response;
+                                        if response.interact(egui::Sense::click()).clicked() {
+                                            self.selected = index;
+                                        }
+                                        ui.add_space(gap);
+                                    }
+                                });
+                            });
+                        }
+                    });
+
+                    left.add_space(18.0);
+                    section_header(left, "DISPOSITIVOS DETECTADOS", MAGENTA);
+                    cyber_panel(left, |ui| {
+                        if self.displays.is_empty() {
+                            ui.label(egui::RichText::new("Esperando dispositivos…").color(MUTED));
+                        }
+                        for (index, display) in self.displays.iter().enumerate() {
+                            let selected = index == self.selected;
+                            let color = if selected { CYAN } else { TEXT };
+                            let label = format!("{}   {}   ·   {}", index + 1, display.name, if display.attached { "ACTIVO" } else { "NO ACTIVO" });
+                            if ui.selectable_label(selected, egui::RichText::new(label).color(color).size(12.0)).clicked() {
+                                self.selected = index;
+                            }
+                        }
+                    });
+
+                    let right = &mut columns[1];
+                    section_header(right, "CONFIGURACIÓN ACTUAL", MAGENTA);
+                    cyber_panel(right, |ui| {
+                        if let Some(display) = self.selected_display() {
+                            ui.label(egui::RichText::new(&display.name).size(19.0).strong().color(egui::Color32::WHITE));
+                            ui.label(egui::RichText::new(&display.device).size(11.0).color(MUTED));
+                            ui.add_space(22.0);
+                            detail_row(ui, "ESTADO", if display.attached { "Conectado al escritorio" } else { "Detectado, no conectado" });
+                            if let Some(mode) = &display.current_mode {
+                                detail_row(ui, "RESOLUCIÓN", &format!("{} × {}", mode.width, mode.height));
+                                detail_row(ui, "FRECUENCIA", &format_refresh_rate(mode.refresh_rate));
+                            } else {
+                                detail_row(ui, "MODO ACTUAL", "No disponible");
+                            }
+                            ui.add_space(22.0);
+                            ui.label(egui::RichText::new("La edición de resolución y frecuencia estará disponible en una próxima versión.").size(11.0).color(MUTED));
+                        } else {
+                            ui.vertical_centered(|ui| {
+                                ui.add_space(70.0);
+                                ui.label(egui::RichText::new("SELECCIONA UN MONITOR").size(13.0).color(MUTED));
+                            });
+                        }
+                    });
+
+                    right.add_space(18.0);
+                    section_header(right, "PERFILES", VIOLET);
+                    cyber_panel(right, |ui| {
+                        ui.label(egui::RichText::new("Los perfiles guardados llegarán en la siguiente fase.").size(12.0).color(MUTED));
+                        ui.add_space(12.0);
+                        ui.horizontal_wrapped(|ui| {
+                            profile_chip(ui, "▣  TRABAJO");
+                            profile_chip(ui, "◇  GAMING");
+                            profile_chip(ui, "✈  SIMULADOR");
+                        });
+                    });
+                });
+                ui.add_space(12.0);
+                ui.label(egui::RichText::new("CTRL+ALT+MONITOR  /  LOCAL DISPLAY TELEMETRY").size(9.0).color(MUTED));
+            });
+    }
+}
+
+const CYAN: egui::Color32 = egui::Color32::from_rgb(0, 235, 245);
+const MAGENTA: egui::Color32 = egui::Color32::from_rgb(255, 45, 190);
+const VIOLET: egui::Color32 = egui::Color32::from_rgb(165, 105, 255);
+const GREEN: egui::Color32 = egui::Color32::from_rgb(55, 225, 145);
+const TEXT: egui::Color32 = egui::Color32::from_rgb(225, 235, 250);
+const MUTED: egui::Color32 = egui::Color32::from_rgb(130, 150, 180);
+
+fn apply_cyberpunk_theme(ctx: &egui::Context) {
+    let mut visuals = egui::Visuals::dark();
+    visuals.panel_fill = egui::Color32::from_rgb(5, 8, 20);
+    visuals.window_fill = egui::Color32::from_rgb(10, 14, 32);
+    visuals.extreme_bg_color = egui::Color32::from_rgb(3, 5, 15);
+    visuals.faint_bg_color = egui::Color32::from_rgb(13, 19, 40);
+    visuals.selection.bg_fill = egui::Color32::from_rgb(0, 75, 88);
+    visuals.selection.stroke = egui::Stroke::new(1.0, CYAN);
+    visuals.widgets.inactive.bg_fill = egui::Color32::from_rgb(15, 23, 43);
+    visuals.widgets.inactive.fg_stroke = egui::Stroke::new(1.0, TEXT);
+    visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(18, 48, 65);
+    visuals.widgets.hovered.fg_stroke = egui::Stroke::new(1.0, CYAN);
+    visuals.widgets.active.bg_fill = egui::Color32::from_rgb(0, 65, 78);
+    visuals.widgets.active.fg_stroke = egui::Stroke::new(1.0, CYAN);
+    visuals.window_stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(45, 65, 105));
+    ctx.set_visuals(visuals);
+}
+
+fn section_header(ui: &mut egui::Ui, title: &str, color: egui::Color32) {
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new("▰").color(color).size(12.0));
+        ui.label(egui::RichText::new(title).size(10.0).strong().color(color));
+    });
+    ui.add_space(8.0);
+}
+
+fn cyber_panel(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::new()
+        .fill(egui::Color32::from_rgb(10, 15, 32))
+        .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(38, 53, 86)))
+        .corner_radius(egui::CornerRadius::same(9))
+        .inner_margin(egui::Margin::same(16))
+        .show(ui, add_contents);
+}
+
+fn detail_row(ui: &mut egui::Ui, label: &str, value: &str) {
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(label).size(10.0).strong().color(VIOLET));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(egui::RichText::new(value).size(12.0).color(TEXT));
+        });
+    });
+    ui.add_space(12.0);
+}
+
+fn profile_chip(ui: &mut egui::Ui, label: &str) {
+    egui::Frame::new()
+        .fill(egui::Color32::from_rgb(17, 21, 43))
+        .stroke(egui::Stroke::new(1.0, VIOLET))
+        .corner_radius(egui::CornerRadius::same(5))
+        .inner_margin(egui::Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.label(egui::RichText::new(label).size(10.0).color(TEXT));
+        });
+}
+
+fn nav_item(ui: &mut egui::Ui, icon: &str, label: &str, active: bool) {
+    let color = if active { CYAN } else { MUTED };
+    let frame = if active { egui::Color32::from_rgb(10, 42, 55) } else { egui::Color32::TRANSPARENT };
+    egui::Frame::new()
+        .fill(frame)
+        .corner_radius(egui::CornerRadius::same(5))
+        .inner_margin(egui::Margin::symmetric(10, 10))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(icon).size(17.0).color(color));
+                ui.label(egui::RichText::new(label).size(13.0).color(if active { TEXT } else { MUTED }));
+            });
+        });
+    ui.add_space(4.0);
+}
+
+fn neon_button(ui: &mut egui::Ui, label: &str, color: egui::Color32) -> egui::Response {
+    ui.scope(|ui| {
+        ui.visuals_mut().widgets.inactive.bg_fill = egui::Color32::from_rgb(8, 32, 45);
+        ui.visuals_mut().widgets.inactive.fg_stroke = egui::Stroke::new(1.0, color);
+        ui.visuals_mut().widgets.hovered.bg_fill = egui::Color32::from_rgb(12, 55, 70);
+        ui.visuals_mut().widgets.hovered.fg_stroke = egui::Stroke::new(1.0, color);
+        ui.add(egui::Button::new(egui::RichText::new(label).strong().color(color)).stroke(egui::Stroke::new(1.0, color)))
+    }).inner
 }
 
 fn list_displays() -> windows::core::Result<Vec<DisplayInfo>> {
@@ -113,11 +396,7 @@ fn current_display_mode(device_name: &[u16; 32]) -> Option<DisplayMode> {
 }
 
 fn format_refresh_rate(rate: u32) -> String {
-    if rate <= 1 {
-        "Unknown".to_owned()
-    } else {
-        format!("{rate} Hz")
-    }
+    if rate <= 1 { "Unknown".to_owned() } else { format!("{rate} Hz") }
 }
 
 fn wide_to_string(value: &[u16]) -> String {
