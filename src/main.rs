@@ -302,7 +302,6 @@ impl eframe::App for MonitorApp {
                         });
                         ui.add_space(10.0);
                         let mut delete_id = None;
-                        let mut rename_id = None;
                         let mut apply_id = None;
                         for profile in &self.profiles.profiles {
                             ui.separator();
