@@ -5,9 +5,9 @@ use std::{
     thread,
     time::Duration,
 };
-use windows::Win32::UI::WindowsAndMessaging::{
-    PeekMessageW, RegisterHotKey, UnregisterHotKey, MSG, MOD_ALT, MOD_CONTROL, MOD_SHIFT,
-    MOD_WIN, PM_REMOVE, WM_HOTKEY,
+use windows::Win32::UI::WindowsAndMessaging::{PeekMessageW, MSG, PM_REMOVE, WM_HOTKEY};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN,
 };
 
 #[derive(Debug)]
@@ -74,7 +74,7 @@ fn hotkey_thread(commands: Receiver<Command>, events: Sender<HotkeyEvent>) {
                         let _ = events.send(HotkeyEvent::RegistrationFailed(*profile_id, "tecla no compatible".into()));
                         continue;
                     };
-                    let mut modifiers = windows::Win32::UI::WindowsAndMessaging::HOT_KEY_MODIFIERS(0);
+                    let mut modifiers = HOT_KEY_MODIFIERS(0);
                     if hotkey.alt { modifiers |= MOD_ALT; }
                     if hotkey.ctrl { modifiers |= MOD_CONTROL; }
                     if hotkey.shift { modifiers |= MOD_SHIFT; }
