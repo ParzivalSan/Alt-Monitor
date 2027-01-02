@@ -2,7 +2,10 @@ use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 
 use eframe::egui;
-mod profiles;\n\nuse profiles::{Hotkey, ProfileStore, SavedDisplay};\nuse windows::core::PCWSTR;
+mod profiles;
+
+use profiles::{Hotkey, ProfileStore, SavedDisplay};
+use windows::core::PCWSTR;
 use tray_icon::{menu::{Menu, MenuItem}, Icon, TrayIcon, TrayIconBuilder};
 use muda::MenuEvent;
 use windows::Win32::Graphics::Gdi::{
