@@ -572,6 +572,7 @@ fn neon_button(ui: &mut egui::Ui, label: &str, color: egui::Color32) -> egui::Re
 
 fn list_displays() -> windows::core::Result<Vec<DisplayInfo>> {
     let mut displays = Vec::new();
+    let ccd_names = ccd::monitor_friendly_names();
     let mut index = 0;
 
     loop {
@@ -594,8 +595,11 @@ fn list_displays() -> windows::core::Result<Vec<DisplayInfo>> {
             let current_mode = current_display_mode(&device.DeviceName);
             if let Some(current_mode) = current_mode {
                 let device_id = wide_to_string(&device.DeviceName);
-                let name = monitor_friendly_name(&device.DeviceName)
+                let name = ccd_names.get(&device_id.to_ascii_uppercase())
                     .filter(|value| !value.trim().is_empty())
+                    .cloned()
+                    .or_else(|| monitor_friendly_name(&device.DeviceName)
+                        .filter(|value| !value.trim().is_empty()))
                     .unwrap_or_else(|| {
                         let adapter_name = wide_to_string(&device.DeviceString);
                         if adapter_name.trim().is_empty() { device_id.clone() } else { adapter_name }
