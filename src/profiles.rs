@@ -100,6 +100,20 @@ mod tests {
     }
 
     #[test]
+    fn hotkey_accepts_function_and_numpad_keys() {
+        let function = Hotkey { ctrl: true, alt: false, shift: false, win: false, key: "F12".into() };
+        let numpad = Hotkey { ctrl: false, alt: true, shift: false, win: false, key: "Num7".into() };
+        assert!(function.is_valid());
+        assert!(numpad.is_valid());
+    }
+
+    #[test]
+    fn hotkey_rejects_invalid_function_key() {
+        let invalid = Hotkey { ctrl: true, alt: false, shift: false, win: false, key: "F25".into() };
+        assert!(!invalid.is_valid());
+    }
+
+    #[test]
     fn hotkey_label_uses_selected_modifiers() {
         let hotkey = Hotkey { ctrl: true, alt: false, shift: true, win: false, key: "F".into() };
         assert_eq!(hotkey.label(), "Ctrl + Shift + F");
