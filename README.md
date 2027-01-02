@@ -1,8 +1,8 @@
-# ALT+MONITOR
+# CTRL+ALT+MONITOR
 
 A lightweight Windows utility to save and restore display configurations.
 
-ALT+MONITOR captures the current Windows display topology and lets you restore saved profiles from the system tray.
+CTRL+ALT+MONITOR captures the current Windows display topology and lets you restore saved profiles from the system tray.
 
 ## Project status
 
@@ -19,7 +19,7 @@ Requirements:
 cargo build --release
 ```
 
-The executable is generated at `target/release/alt-monitor.exe`.
+The executable is generated at `target/release/ctrl-alt-monitor.exe`.
 
 ## Continuous integration
 
