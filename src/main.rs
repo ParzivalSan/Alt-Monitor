@@ -47,6 +47,14 @@ struct MonitorApp {
     displays: Vec<DisplayInfo>,
     selected: usize,
     error: Option<String>,
+    profiles: ProfileStore,
+    profile_name: String,
+    profile_message: Option<String>,
+    capture_hotkey: Option<u64>,
+    _tray_icon: Option<TrayIcon>,
+    tray_show_id: muda::MenuId,
+    tray_exit_id: muda::MenuId,
+    exit_requested: bool,
 }
 
 impl MonitorApp {
@@ -57,6 +65,14 @@ impl MonitorApp {
             displays: Vec::new(),
             selected: 0,
             error: None,
+            profiles: ProfileStore::load(),
+            profile_name: String::new(),
+            profile_message: None,
+            capture_hotkey: None,
+            _tray_icon: tray_icon,
+            tray_show_id,
+            tray_exit_id,
+            exit_requested: false,
         };
         app.refresh();
         app
