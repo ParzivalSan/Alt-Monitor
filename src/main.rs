@@ -344,10 +344,7 @@ impl eframe::App for MonitorApp {
                                 detail_row(ui, "MODO ACTUAL", "No disponible");
                             }
                             ui.add_space(22.0);
-                            if neon_button(ui, "APLICAR PERFIL SELECCIONADO", CYAN).clicked() {
-                                self.profile_message = Some("Selecciona un perfil guardado para aplicarlo.".to_owned());
-                            }
-                            ui.label(egui::RichText::new("Los perfiles guardados permiten recuperar la configuración de tus pantallas.").size(11.0).color(MUTED));
+                            ui.label(egui::RichText::new("Para restaurar una configuración, utiliza «Aplicar» en el perfil correspondiente.").size(11.0).color(MUTED));
                         } else {
                             ui.vertical_centered(|ui| {
                                 ui.add_space(70.0);
