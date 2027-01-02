@@ -30,9 +30,16 @@ impl Hotkey {
     }
 
     pub fn is_valid(&self) -> bool {
+        let key = self.key.trim();
+        let single_character = key.len() == 1 && key.chars().all(|c| c.is_ascii_alphanumeric());
+        let function_key = key.strip_prefix('F').is_some_and(|n| {
+            n.parse::<u8>().is_ok_and(|value| (1..=24).contains(&value))
+        });
+        let numpad_key = key.strip_prefix("Num").is_some_and(|n| {
+            n.parse::<u8>().is_ok_and(|value| value <= 9)
+        });
         (self.ctrl || self.alt || self.shift || self.win)
-            && !self.key.trim().is_empty()
-            && self.key.chars().count() == 1
+            && (single_character || function_key || numpad_key)
     }
 }
 
