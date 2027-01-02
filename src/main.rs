@@ -6,6 +6,7 @@ use std::os::windows::ffi::OsStringExt;
 use eframe::egui;
 mod profiles;
 mod hotkeys;
+mod ccd;
 
 use profiles::{Hotkey, ProfileStore, SavedDisplay};
 use hotkeys::{HotkeyManager, HotkeyEvent};
@@ -369,9 +370,16 @@ impl eframe::App for MonitorApp {
                                 if name.is_empty() || saved.is_empty() {
                                     self.profile_message = Some("Indica un nombre y asegúrate de tener monitores activos".to_owned());
                                 } else {
-                                    self.profiles.add(name, saved);
-                                    self.profile_name.clear();
-                                    self.save_profiles();
+                                    match ccd::capture() {
+                                        Ok(snapshot) => {
+                                            self.profiles.add(name, saved, Some(snapshot));
+                                            self.profile_name.clear();
+                                            self.save_profiles();
+                                        }
+                                        Err(error) => {
+                                            self.profile_message = Some(format!("No se pudo capturar la topología completa de Windows: {error}"));
+                                        }
+                                    }
                                 }
                             }
                         });
@@ -653,6 +661,16 @@ fn current_display_mode(device_name: &[u16; 32]) -> Option<DisplayMode> {
 
 
 fn apply_profile(profile: &profiles::DisplayProfile) -> Result<(), String> {
+    // New profiles restore the complete Windows CCD path/mode graph. Legacy profiles
+    // without a CCD snapshot continue using the previous resolution-only mechanism.
+    if let Some(snapshot) = &profile.ccd {
+        ccd::apply(snapshot)?;
+        let actual = list_displays().map_err(|error| format!("No se pudo verificar la topología restaurada: {error}"))?;
+        if actual.len() != profile.displays.len() {
+            return Err(format!("Windows aceptó el perfil, pero quedaron {} monitor(es) activos; se esperaban {}.", actual.len(), profile.displays.len()));
+        }
+        return Ok(());
+    }
     if profile.displays.is_empty() {
         return Err("El perfil no contiene pantallas.".to_owned());
     }
