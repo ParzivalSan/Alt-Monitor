@@ -203,27 +203,26 @@ impl eframe::App for MonitorApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
         }
         egui::TopBottomPanel::top("top_bar")
-            .exact_height(76.0)
-            .frame(egui::Frame::new().fill(egui::Color32::from_rgb(7, 10, 25)))
+            .exact_height(72.0)
+            .frame(egui::Frame::new().fill(egui::Color32::from_rgb(7, 12, 27)).stroke(egui::Stroke::new(1.0, BORDER)))
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
-                    ui.add_space(18.0);
-                    ui.label(egui::RichText::new("▣").size(34.0).color(CYAN));
-                    ui.add_space(12.0);
-                    ui.label(
-                        egui::RichText::new("CTRL+ALT+MONITOR")
-                            .size(25.0)
-                            .strong()
-                            .color(egui::Color32::WHITE),
-                    );
-                    ui.add_space(12.0);
-                    ui.label(egui::RichText::new("DISPLAY CONTROL SYSTEM").size(10.0).color(MUTED));
+                    ui.add_space(22.0);
+                    egui::Frame::new().fill(egui::Color32::from_rgb(8, 43, 58))
+                        .stroke(egui::Stroke::new(1.5, CYAN)).corner_radius(egui::CornerRadius::same(7))
+                        .inner_margin(egui::Margin::same(7)).show(ui, |ui| {
+                            ui.label(egui::RichText::new("▣").size(25.0).strong().color(CYAN));
+                        });
+                    ui.add_space(13.0);
+                    ui.vertical(|ui| {
+                        ui.label(egui::RichText::new("CTRL+ALT+MONITOR").size(22.0).strong().color(TEXT));
+                        ui.label(egui::RichText::new("DISPLAY CONFIGURATION").size(9.0).strong().color(MUTED));
+                    });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.add_space(18.0);
-                        if neon_button(ui, "⟳  ACTUALIZAR", CYAN).clicked() {
-                            self.refresh();
-                        }
-                        ui.label(egui::RichText::new("● ONLINE").size(11.0).color(GREEN));
+                        ui.add_space(20.0);
+                        if neon_button(ui, "↻  ACTUALIZAR", CYAN).clicked() { self.refresh(); }
+                        ui.label(egui::RichText::new(format!("{} PANTALLA(S)", self.displays.len())).size(10.0).strong().color(TEXT));
+                        status_pill(ui, "SISTEMA ACTIVO", GREEN);
                     });
                 });
             });
@@ -481,7 +480,7 @@ fn create_tray_icon() -> (Option<TrayIcon>, muda::MenuId, muda::MenuId) {
     (tray, show_id, exit_id)
 }
 
-const CYAN: egui::Color32 = egui::Color32::from_rgb(0, 235, 245);
+const BORDER: egui::Color32 = egui::Color32::from_rgb(34, 48, 73);\nconst SURFACE: egui::Color32 = egui::Color32::from_rgb(12, 19, 38);\nconst CYAN: egui::Color32 = egui::Color32::from_rgb(0, 235, 245);
 const MAGENTA: egui::Color32 = egui::Color32::from_rgb(255, 45, 190);
 const VIOLET: egui::Color32 = egui::Color32::from_rgb(165, 105, 255);
 const GREEN: egui::Color32 = egui::Color32::from_rgb(55, 225, 145);
