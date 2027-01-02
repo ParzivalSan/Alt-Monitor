@@ -48,6 +48,8 @@ pub struct DisplayProfile {
     pub id: u64,
     pub name: String,
     pub displays: Vec<SavedDisplay>,
+    #[serde(default)]
+    pub ccd: Option<super::ccd::CcdSnapshot>,
     pub hotkey: Option<Hotkey>,
 }
 
@@ -75,9 +77,9 @@ impl ProfileStore {
         fs::write(path, data).map_err(|e| e.to_string())
     }
 
-    pub fn add(&mut self, name: String, displays: Vec<SavedDisplay>) {
+    pub fn add(&mut self, name: String, displays: Vec<SavedDisplay>, ccd: Option<super::ccd::CcdSnapshot>) {
         self.next_id = self.next_id.max(self.profiles.iter().map(|p| p.id).max().unwrap_or(0)) + 1;
-        self.profiles.push(DisplayProfile { id: self.next_id, name, displays, hotkey: None });
+        self.profiles.push(DisplayProfile { id: self.next_id, name, displays, ccd, hotkey: None });
     }
 }
 
