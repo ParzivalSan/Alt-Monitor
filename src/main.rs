@@ -11,6 +11,8 @@ use muda::MenuEvent;
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayDevicesW, EnumDisplaySettingsW, DEVMODEW, DISPLAY_DEVICEW,
     DISPLAY_DEVICE_ATTACHED_TO_DESKTOP, DISPLAY_DEVICE_STATE_FLAGS, ENUM_CURRENT_SETTINGS,
+    ChangeDisplaySettingsExW, CDS_NORESET, CDS_RESET, CDS_UPDATEREGISTRY,
+    DM_DISPLAYFREQUENCY, DM_PELSWIDTH, DM_PELSHEIGHT,
 };
 
 fn main() -> eframe::Result {
@@ -260,7 +262,10 @@ impl eframe::App for MonitorApp {
                                 detail_row(ui, "MODO ACTUAL", "No disponible");
                             }
                             ui.add_space(22.0);
-                            ui.label(egui::RichText::new("La edición de resolución y frecuencia estará disponible en una próxima versión.").size(11.0).color(MUTED));
+                            if neon_button(ui, "APLICAR PERFIL SELECCIONADO", CYAN).clicked() {
+                                self.profile_message = Some("Selecciona un perfil guardado para aplicarlo.".to_owned());
+                            }
+                            ui.label(egui::RichText::new("Los perfiles guardados permiten recuperar la configuración de tus pantallas.").size(11.0).color(MUTED));
                         } else {
                             ui.vertical_centered(|ui| {
                                 ui.add_space(70.0);
@@ -294,6 +299,7 @@ impl eframe::App for MonitorApp {
                         ui.add_space(10.0);
                         let mut delete_id = None;
                         let mut rename_id = None;
+                        let mut apply_id = None;
                         for profile in &self.profiles.profiles {
                             ui.separator();
                             ui.horizontal(|ui| {
@@ -302,12 +308,21 @@ impl eframe::App for MonitorApp {
                                     let shortcut = profile.hotkey.as_ref().map(Hotkey::label).unwrap_or_else(|| "Sin atajo".into());
                                     ui.label(egui::RichText::new(format!("{} pantalla(s) · {shortcut}", profile.displays.len())).size(10.0).color(MUTED));
                                 });
+                                if ui.small_button("Aplicar").clicked() { apply_id = Some(profile.id); }
                                 if ui.small_button("Atajo").clicked() { self.capture_hotkey = Some(profile.id); }
                                 if ui.small_button("Renombrar").clicked() { rename_id = Some(profile.id); }
                                 if ui.small_button("×").clicked() { delete_id = Some(profile.id); }
                             });
                             if self.capture_hotkey == Some(profile.id) {
                                 ui.colored_label(CYAN, "Pulsa la combinación de teclas…");
+                            }
+                        }
+                        if let Some(id) = apply_id {
+                            if let Some(profile) = self.profiles.profiles.iter().find(|p| p.id == id) {
+                                self.profile_message = Some(match apply_profile(profile) {
+                                    Ok(()) => { self.refresh(); format!("Perfil «{}» aplicado.", profile.name) },
+                                    Err(error) => format!("No se pudo aplicar el perfil: {error}"),
+                                });
                             }
                         }
                         if let Some(id) = delete_id {
@@ -497,6 +512,52 @@ fn current_display_mode(device_name: &[u16; 32]) -> Option<DisplayMode> {
         height: mode.dmPelsHeight,
         refresh_rate: mode.dmDisplayFrequency,
     })
+}
+
+
+fn apply_profile(profile: &profiles::DisplayProfile) -> Result<(), String> {
+    if profile.displays.is_empty() {
+        return Err("El perfil no contiene pantallas.".to_owned());
+    }
+
+    for display in &profile.displays {
+        let wide: Vec<u16> = display.device.encode_utf16().chain(std::iter::once(0)).collect();
+        let mut mode = DEVMODEW {
+            dmSize: std::mem::size_of::<DEVMODEW>() as u16,
+            dmPelsWidth: display.width,
+            dmPelsHeight: display.height,
+            dmDisplayFrequency: display.refresh_rate,
+            dmFields: DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY,
+            ..Default::default()
+        };
+        // Stage each monitor's mode first; CDS_NORESET defers the actual desktop update.
+        let result = unsafe {
+            ChangeDisplaySettingsExW(
+                PCWSTR(wide.as_ptr()),
+                Some(&mut mode),
+                windows::Win32::Foundation::HWND::default(),
+                CDS_UPDATEREGISTRY | CDS_NORESET,
+                windows::Win32::Foundation::LPARAM(0),
+            )
+        };
+        if result.0 != 0 {
+            return Err(format!("Windows rechazó el modo de {} (código {}).", display.device, result.0));
+        }
+    }
+
+    let result = unsafe {
+        ChangeDisplaySettingsExW(
+            PCWSTR::null(),
+            None,
+            windows::Win32::Foundation::HWND::default(),
+            CDS_RESET,
+            windows::Win32::Foundation::LPARAM(0),
+        )
+    };
+    if result.0 != 0 {
+        return Err(format!("Windows no pudo activar la configuración (código {}).", result.0));
+    }
+    Ok(())
 }
 
 fn format_refresh_rate(rate: u32) -> String {
