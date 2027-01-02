@@ -3,8 +3,8 @@ use std::os::windows::ffi::OsStringExt;
 
 use windows::core::PCWSTR;
 use windows::Win32::Graphics::Gdi::{
-    EnumDisplayDevicesW, DISPLAY_DEVICEW, DISPLAY_DEVICE_ATTACHED_TO_DESKTOP,
-    DISPLAY_DEVICE_STATE_FLAGS,
+    EnumDisplayDevicesW, EnumDisplaySettingsW, DEVMODEW, DISPLAY_DEVICEW,
+    DISPLAY_DEVICE_ATTACHED_TO_DESKTOP, DISPLAY_DEVICE_STATE_FLAGS, ENUM_CURRENT_SETTINGS,
 };
 
 fn main() {
@@ -23,6 +23,12 @@ fn main() {
                     "   Status: {}",
                     if display.attached { "Connected to desktop" } else { "Detected, not attached" }
                 );
+                if let Some(mode) = &display.current_mode {
+                    println!("   Resolution: {} × {}", mode.width, mode.height);
+                    println!("   Refresh rate: {}", format_refresh_rate(mode.refresh_rate));
+                } else {
+                    println!("   Current mode: unavailable");
+                }
             }
             println!("\n{} display device(s) found.", displays.len());
         }
@@ -34,10 +40,18 @@ fn main() {
 }
 
 #[derive(Debug, PartialEq, Eq)]
+struct DisplayMode {
+    width: u32,
+    height: u32,
+    refresh_rate: u32,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 struct DisplayInfo {
     name: String,
     device: String,
     attached: bool,
+    current_mode: Option<DisplayMode>,
 }
 
 fn list_displays() -> windows::core::Result<Vec<DisplayInfo>> {
@@ -51,23 +65,59 @@ fn list_displays() -> windows::core::Result<Vec<DisplayInfo>> {
         };
 
         // SAFETY: device is writable and cb contains the required structure size.
-        let found = unsafe {
-            EnumDisplayDevicesW(PCWSTR::null(), index, &mut device, 0)
-        };
-
+        let found = unsafe { EnumDisplayDevicesW(PCWSTR::null(), index, &mut device, 0) };
         if !found.as_bool() {
             break;
         }
 
+        let attached =
+            (device.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != DISPLAY_DEVICE_STATE_FLAGS(0);
+        let current_mode = if attached {
+            current_display_mode(&device.DeviceName)
+        } else {
+            None
+        };
+
         displays.push(DisplayInfo {
             name: wide_to_string(&device.DeviceString),
             device: wide_to_string(&device.DeviceName),
-            attached: (device.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != DISPLAY_DEVICE_STATE_FLAGS(0),
+            attached,
+            current_mode,
         });
         index += 1;
     }
 
     Ok(displays)
+}
+
+fn current_display_mode(device_name: &[u16; 32]) -> Option<DisplayMode> {
+    let mut mode = DEVMODEW {
+        dmSize: std::mem::size_of::<DEVMODEW>() as u16,
+        ..Default::default()
+    };
+
+    // SAFETY: device_name is a null-terminated DISPLAY_DEVICEW name and mode is writable.
+    let found = unsafe {
+        EnumDisplaySettingsW(PCWSTR(device_name.as_ptr()), ENUM_CURRENT_SETTINGS, &mut mode)
+    };
+
+    if !found.as_bool() {
+        return None;
+    }
+
+    Some(DisplayMode {
+        width: mode.dmPelsWidth,
+        height: mode.dmPelsHeight,
+        refresh_rate: mode.dmDisplayFrequency,
+    })
+}
+
+fn format_refresh_rate(rate: u32) -> String {
+    if rate <= 1 {
+        "Unknown".to_owned()
+    } else {
+        format!("{rate} Hz")
+    }
 }
 
 fn wide_to_string(value: &[u16]) -> String {
@@ -87,5 +137,12 @@ mod tests {
     #[test]
     fn empty_wide_string_is_empty() {
         assert_eq!(wide_to_string(&[0]), "");
+    }
+
+    #[test]
+    fn refresh_rate_is_formatted_or_unknown() {
+        assert_eq!(format_refresh_rate(60), "60 Hz");
+        assert_eq!(format_refresh_rate(1), "Unknown");
+        assert_eq!(format_refresh_rate(0), "Unknown");
     }
 }
