@@ -232,12 +232,22 @@ impl eframe::App for MonitorApp {
             .exact_width(190.0)
             .frame(egui::Frame::new().fill(egui::Color32::from_rgb(8, 12, 29)))
             .show(ctx, |ui| {
-                ui.add_space(28.0);
-                ui.label(egui::RichText::new("WORKSPACE").size(10.0).strong().color(MUTED));
+                ui.add_space(24.0);
+                ui.label(egui::RichText::new("PANEL DE CONTROL").size(10.0).strong().color(MUTED));
                 ui.add_space(14.0);
                 nav_item(ui, "▣", "Monitores", true);
-                nav_item(ui, "▤", "Perfiles", false);
-                nav_item(ui, "⚙", "Ajustes", false);
+                ui.add_space(18.0);
+                egui::Frame::new().fill(SURFACE).stroke(egui::Stroke::new(1.0, BORDER))
+                    .corner_radius(egui::CornerRadius::same(8)).inner_margin(egui::Margin::same(12))
+                    .show(ui, |ui| {
+                        ui.label(egui::RichText::new("RESUMEN").size(9.0).strong().color(MUTED));
+                        ui.add_space(8.0);
+                        ui.label(egui::RichText::new(format!("{}", self.displays.len())).size(27.0).strong().color(CYAN));
+                        ui.label(egui::RichText::new("pantallas activas").size(10.0).color(TEXT));
+                        ui.add_space(10.0);
+                        ui.label(egui::RichText::new(format!("{}", self.profiles.profiles.len())).size(20.0).strong().color(VIOLET));
+                        ui.label(egui::RichText::new("perfiles guardados").size(10.0).color(TEXT));
+                    });
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
                     ui.add_space(12.0);
                     ui.label(egui::RichText::new("BUILD  0.1.0  //  PREVIEW").size(9.0).color(MUTED));
@@ -248,14 +258,14 @@ impl eframe::App for MonitorApp {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(egui::Color32::from_rgb(5, 8, 20)))
             .show(ctx, |ui| {
-                ui.add_space(22.0);
+                ui.add_space(24.0);
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
-                        ui.label(egui::RichText::new("Monitores").size(28.0).strong().color(egui::Color32::WHITE));
-                        ui.label(egui::RichText::new("Gestiona tus pantallas y consulta su configuración actual").size(13.0).color(MUTED));
+                        ui.label(egui::RichText::new("Monitores").size(30.0).strong().color(TEXT));
+                        ui.label(egui::RichText::new("Distribución, estado y perfiles de pantalla").size(13.0).color(MUTED));
                     });
                 });
-                ui.add_space(20.0);
+                ui.add_space(22.0);
 
                 if let Some(error) = &self.error {
                     ui.colored_label(MAGENTA, format!("No se pudieron consultar las pantallas: {error}"));
@@ -505,6 +515,14 @@ fn apply_cyberpunk_theme(ctx: &egui::Context) {
     ctx.set_visuals(visuals);
 }
 
+fn status_pill(ui: &mut egui::Ui, label: &str, color: egui::Color32) {
+    egui::Frame::new().fill(egui::Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 22))
+        .stroke(egui::Stroke::new(1.0, color)).corner_radius(egui::CornerRadius::same(20))
+        .inner_margin(egui::Margin::symmetric(10, 5)).show(ui, |ui| {
+            ui.label(egui::RichText::new(label).size(9.0).strong().color(color));
+        });
+}
+
 fn section_header(ui: &mut egui::Ui, title: &str, color: egui::Color32) {
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new("▰").color(color).size(12.0));
@@ -515,10 +533,10 @@ fn section_header(ui: &mut egui::Ui, title: &str, color: egui::Color32) {
 
 fn cyber_panel(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::new()
-        .fill(egui::Color32::from_rgb(10, 15, 32))
-        .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(38, 53, 86)))
-        .corner_radius(egui::CornerRadius::same(9))
-        .inner_margin(egui::Margin::same(16))
+        .fill(SURFACE)
+        .stroke(egui::Stroke::new(1.0, BORDER))
+        .corner_radius(egui::CornerRadius::same(12))
+        .inner_margin(egui::Margin::same(18))
         .show(ui, add_contents);
 }
 
