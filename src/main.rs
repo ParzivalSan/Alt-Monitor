@@ -318,9 +318,13 @@ impl eframe::App for MonitorApp {
                             }
                         }
                         if let Some(id) = apply_id {
-                            if let Some(profile) = self.profiles.profiles.iter().find(|p| p.id == id) {
-                                self.profile_message = Some(match apply_profile(profile) {
-                                    Ok(()) => { self.refresh(); format!("Perfil «{}» aplicado.", profile.name) },
+                            if let Some(profile) = self.profiles.profiles.iter().find(|p| p.id == id).cloned() {
+                                let result = apply_profile(&profile);
+                                if result.is_ok() {
+                                    self.refresh();
+                                }
+                                self.profile_message = Some(match result {
+                                    Ok(()) => format!("Perfil «{}» aplicado.", profile.name),
                                     Err(error) => format!("No se pudo aplicar el perfil: {error}"),
                                 });
                             }
@@ -535,9 +539,9 @@ fn apply_profile(profile: &profiles::DisplayProfile) -> Result<(), String> {
             ChangeDisplaySettingsExW(
                 PCWSTR(wide.as_ptr()),
                 Some(&mut mode),
-                windows::Win32::Foundation::HWND::default(),
+                None,
                 CDS_UPDATEREGISTRY | CDS_NORESET,
-                windows::Win32::Foundation::LPARAM(0),
+                None,
             )
         };
         if result.0 != 0 {
@@ -549,9 +553,9 @@ fn apply_profile(profile: &profiles::DisplayProfile) -> Result<(), String> {
         ChangeDisplaySettingsExW(
             PCWSTR::null(),
             None,
-            windows::Win32::Foundation::HWND::default(),
+            None,
             CDS_RESET,
-            windows::Win32::Foundation::LPARAM(0),
+            None,
         )
     };
     if result.0 != 0 {
