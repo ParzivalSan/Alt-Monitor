@@ -4,11 +4,13 @@ on:
   push:
     branches:
       - main
+      - feature/cyberpunk-gui
     tags:
       - "v*"
   pull_request:
     branches:
       - main
+      - feature/cyberpunk-gui
   workflow_dispatch:
 
 permissions:
