@@ -1,10 +1,10 @@
 [package]
-name = "alt-monitor"
+name = "ctrl-alt-monitor"
 version = "0.1.0"
 edition = "2021"
 description = "A lightweight Windows display profile switcher"
 license = "MIT"
-repository = "https://github.com/ParzivalSan/Alt-Monitor"
+repository = "https://github.com/ParzivalSan/Ctrl-Alt-Monitor"
 
 [dependencies]
 
