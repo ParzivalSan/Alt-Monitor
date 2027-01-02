@@ -9,6 +9,7 @@ repository = "https://github.com/ParzivalSan/Ctrl-Alt-Monitor"
 [dependencies]
 
 [target.'cfg(windows)'.dependencies]
+eframe = "0.31"
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
