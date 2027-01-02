@@ -490,7 +490,9 @@ fn create_tray_icon() -> (Option<TrayIcon>, muda::MenuId, muda::MenuId) {
     (tray, show_id, exit_id)
 }
 
-const BORDER: egui::Color32 = egui::Color32::from_rgb(34, 48, 73);\nconst SURFACE: egui::Color32 = egui::Color32::from_rgb(12, 19, 38);\nconst CYAN: egui::Color32 = egui::Color32::from_rgb(0, 235, 245);
+const BORDER: egui::Color32 = egui::Color32::from_rgb(34, 48, 73);
+const SURFACE: egui::Color32 = egui::Color32::from_rgb(12, 19, 38);
+const CYAN: egui::Color32 = egui::Color32::from_rgb(0, 235, 245);
 const MAGENTA: egui::Color32 = egui::Color32::from_rgb(255, 45, 190);
 const VIOLET: egui::Color32 = egui::Color32::from_rgb(165, 105, 255);
 const GREEN: egui::Color32 = egui::Color32::from_rgb(55, 225, 145);
