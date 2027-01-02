@@ -3,8 +3,10 @@ use std::os::windows::ffi::OsStringExt;
 
 use eframe::egui;
 mod profiles;
+mod hotkeys;
 
 use profiles::{Hotkey, ProfileStore, SavedDisplay};
+use hotkeys::{HotkeyManager, HotkeyEvent};
 use windows::core::PCWSTR;
 use tray_icon::{menu::{Menu, MenuItem}, Icon, TrayIcon, TrayIconBuilder};
 use muda::MenuEvent;
@@ -59,6 +61,7 @@ struct MonitorApp {
     tray_show_id: muda::MenuId,
     tray_exit_id: muda::MenuId,
     exit_requested: bool,
+    hotkey_manager: HotkeyManager,
 }
 
 impl MonitorApp {
@@ -79,8 +82,10 @@ impl MonitorApp {
             tray_show_id,
             tray_exit_id,
             exit_requested: false,
+            hotkey_manager: HotkeyManager::new(),
         };
         app.refresh();
+        app.sync_hotkeys();
         app
     }
 
@@ -103,6 +108,13 @@ impl MonitorApp {
         self.profile_message = Some(match self.profiles.save() { Ok(()) => "Perfiles guardados".to_owned(), Err(e) => format!("Error al guardar: {e}") });
     }
 
+    fn sync_hotkeys(&mut self) {
+        let bindings = self.profiles.profiles.iter().filter_map(|profile| {
+            profile.hotkey.clone().map(|hotkey| (profile.id, hotkey))
+        }).collect();
+        self.hotkey_manager.update(bindings);
+    }
+
     fn selected_display(&self) -> Option<&DisplayInfo> {
         self.displays.get(self.selected)
     }
@@ -110,6 +122,25 @@ impl MonitorApp {
 
 impl eframe::App for MonitorApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        while let Ok(event) = self.hotkey_manager.try_recv() {
+            match event {
+                HotkeyEvent::Pressed(profile_id) => {
+                    if let Some(profile) = self.profiles.profiles.iter().find(|p| p.id == profile_id).cloned() {
+                        let result = apply_profile(&profile);
+                        if result.is_ok() { self.refresh(); }
+                        self.profile_message = Some(match result {
+                            Ok(()) => format!("Perfil «{}» aplicado mediante atajo.", profile.name),
+                            Err(error) => format!("Error al aplicar el atajo: {error}"),
+                        });
+                    }
+                }
+                HotkeyEvent::RegistrationFailed(profile_id, error) => {
+                    if let Some(profile) = self.profiles.profiles.iter().find(|p| p.id == profile_id) {
+                        self.profile_message = Some(format!("No se pudo registrar el atajo de «{}»: {error}", profile.name));
+                    }
+                }
+            }
+        }
         // Capture the next non-modifier key while a profile shortcut is being configured.
         if let Some(profile_id) = self.capture_hotkey {
             let captured = ctx.input(|input| {
@@ -141,6 +172,7 @@ impl eframe::App for MonitorApp {
                     profile.hotkey = Some(hotkey);
                     self.capture_hotkey = None;
                     self.save_profiles();
+                    self.sync_hotkeys();
                 }
             }
         }
@@ -369,6 +401,7 @@ impl eframe::App for MonitorApp {
                         if let Some(id) = delete_id {
                             self.profiles.profiles.retain(|p| p.id != id);
                             self.save_profiles();
+                            self.sync_hotkeys();
                         }
                         if let Some(id) = self.rename_profile_id {
                             ui.horizontal(|ui| {
