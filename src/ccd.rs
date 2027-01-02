@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use windows::Win32::Devices::Display::*;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CcdSnapshot {
     pub version: u32,
     pub path_records: Vec<u8>,
