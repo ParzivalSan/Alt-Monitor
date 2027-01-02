@@ -22,7 +22,7 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1180.0, 760.0])
             .with_min_inner_size([900.0, 620.0])
-            .with_icon(egui::IconData { rgba: include_bytes!("../assets/app-64.rgba").to_vec(), width: 64, height: 64 }),
+            .with_icon(egui::IconData { rgba: include_bytes!("../assets/app-64.rgba").to_vec(), width: 16, height: 16 }),
         ..Default::default()
     };
 
