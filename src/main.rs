@@ -62,6 +62,7 @@ struct MonitorApp {
     profile_message: Option<String>,
     capture_hotkey: Option<u64>,
     _tray_icon: Option<TrayIcon>,
+    tray_error: Option<String>,
     tray_show_id: muda::MenuId,
     tray_exit_id: muda::MenuId,
     exit_requested: bool,
@@ -72,7 +73,7 @@ struct MonitorApp {
 impl MonitorApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         apply_cyberpunk_theme(&cc.egui_ctx);
-        let (tray_icon, tray_show_id, tray_exit_id) = create_tray_icon();
+        let (tray_icon, tray_show_id, tray_exit_id, tray_error) = create_tray_icon();
         let mut app = Self {
             displays: Vec::new(),
             selected: 0,
@@ -84,6 +85,7 @@ impl MonitorApp {
             profile_message: None,
             capture_hotkey: None,
             _tray_icon: tray_icon,
+            tray_error,
             tray_show_id,
             tray_exit_id,
             exit_requested: false,
@@ -229,7 +231,7 @@ impl eframe::App for MonitorApp {
 
         egui::SidePanel::left("navigation")
             .resizable(false)
-            .exact_width(190.0)
+            .exact_width(210.0)
             .frame(egui::Frame::new().fill(egui::Color32::from_rgb(8, 12, 29)))
             .show(ctx, |ui| {
                 ui.add_space(24.0);
@@ -269,6 +271,9 @@ impl eframe::App for MonitorApp {
 
                 if let Some(error) = &self.error {
                     ui.colored_label(MAGENTA, format!("No se pudieron consultar las pantallas: {error}"));
+                }
+                if let Some(error) = &self.tray_error {
+                    ui.colored_label(MAGENTA, format!("No se pudo iniciar el icono de bandeja: {error}"));
                 }
 
                 ui.columns(2, |columns| {
@@ -475,7 +480,7 @@ impl eframe::App for MonitorApp {
     }
 }
 
-fn create_tray_icon() -> (Option<TrayIcon>, muda::MenuId, muda::MenuId) {
+fn create_tray_icon() -> (Option<TrayIcon>, muda::MenuId, muda::MenuId, Option<String>) {
     let menu = Menu::new();
     let show = MenuItem::new("Abrir CTRL+ALT+MONITOR", true, None);
     let exit = MenuItem::new("Salir", true, None);
@@ -483,11 +488,25 @@ fn create_tray_icon() -> (Option<TrayIcon>, muda::MenuId, muda::MenuId) {
     let exit_id = exit.id().clone();
     let _ = menu.append(&show);
     let _ = menu.append(&exit);
+
+    // tray-16.rgba currently contains 16x18 pixels (not 16x16).
+    // The old dimensions made Icon::from_rgba fail silently, so Windows never
+    // received a notification-area icon.
     let pixels = include_bytes!("../assets/tray-16.rgba").to_vec();
-    let tray = Icon::from_rgba(pixels, 16, 16).ok().and_then(|icon| {
-        TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip("CTRL+ALT+MONITOR").with_icon(icon).build().ok()
-    });
-    (tray, show_id, exit_id)
+    let result = Icon::from_rgba(pixels, 16, 18)
+        .map_err(|error| format!("Icono RGBA inválido: {error}"))
+        .and_then(|icon| {
+            TrayIconBuilder::new()
+                .with_menu(Box::new(menu))
+                .with_tooltip("CTRL+ALT+MONITOR")
+                .with_icon(icon)
+                .build()
+                .map_err(|error| format!("Windows rechazó el icono de bandeja: {error}"))
+        });
+    match result {
+        Ok(tray) => (Some(tray), show_id, exit_id, None),
+        Err(error) => (None, show_id, exit_id, Some(error)),
+    }
 }
 
 const BORDER: egui::Color32 = egui::Color32::from_rgb(34, 48, 73);
@@ -538,7 +557,7 @@ fn cyber_panel(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
         .fill(SURFACE)
         .stroke(egui::Stroke::new(1.0, BORDER))
         .corner_radius(egui::CornerRadius::same(12))
-        .inner_margin(egui::Margin::same(18))
+        .inner_margin(egui::Margin::same(22))
         .show(ui, add_contents);
 }
 
