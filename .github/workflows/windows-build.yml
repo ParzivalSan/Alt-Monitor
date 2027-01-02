@@ -41,13 +41,13 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item "target/x86_64-pc-windows-msvc/release/alt-monitor.exe" "dist/ALT-MONITOR.exe"
+          Copy-Item "target/x86_64-pc-windows-msvc/release/ctrl-alt-monitor.exe" "dist/CTRL-ALT-MONITOR.exe"
 
       - name: Upload executable artifact
         uses: actions/upload-artifact@v6
         with:
-          name: ALT-MONITOR-windows-x64
-          path: dist/ALT-MONITOR.exe
+          name: CTRL-ALT-MONITOR-windows-x64
+          path: dist/CTRL-ALT-MONITOR.exe
           if-no-files-found: error
           retention-days: 30
 
@@ -57,4 +57,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
         run: |
-          gh release create "$env:GITHUB_REF_NAME" dist/ALT-MONITOR.exe --generate-notes
+          gh release create "$env:GITHUB_REF_NAME" dist/CTRL-ALT-MONITOR.exe --generate-notes
