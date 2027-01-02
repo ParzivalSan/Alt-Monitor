@@ -297,7 +297,8 @@ impl eframe::App for MonitorApp {
                                                 frame.show(ui, |ui| {
                                                     ui.set_min_size(egui::vec2(width - 20.0, 125.0));
                                                     ui.label(egui::RichText::new(format!("MONITOR {}", index + 1)).size(11.0).strong().color(color));
-                                                    ui.add_space(18.0);
+                                                    ui.label(egui::RichText::new(&display.name).size(10.0).color(TEXT));
+                                                    ui.add_space(8.0);
                                                     ui.label(egui::RichText::new("▱").size(30.0).color(color));
                                                     ui.label(egui::RichText::new(resolution).size(13.0).strong().color(egui::Color32::WHITE));
                                                     ui.label(egui::RichText::new(refresh).size(11.0).color(MUTED));
@@ -665,11 +666,24 @@ fn apply_profile(profile: &profiles::DisplayProfile) -> Result<(), String> {
     // without a CCD snapshot continue using the previous resolution-only mechanism.
     if let Some(snapshot) = &profile.ccd {
         ccd::apply(snapshot)?;
-        let actual = list_displays().map_err(|error| format!("No se pudo verificar la topología restaurada: {error}"))?;
-        if actual.len() != profile.displays.len() {
-            return Err(format!("Windows aceptó el perfil, pero quedaron {} monitor(es) activos; se esperaban {}.", actual.len(), profile.displays.len()));
+
+        // SetDisplayConfig returns when the topology request is accepted, but some
+        // display drivers/monitors need a short settling period before GDI enumeration
+        // reflects the new desktop. Poll for the expected active-display count instead
+        // of sleeping a fixed duration on every switch.
+        let expected = profile.displays.len();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(6);
+        let mut actual = Vec::new();
+        loop {
+            actual = list_displays().map_err(|error| format!("No se pudo verificar la topología restaurada: {error}"))?;
+            if actual.len() == expected {
+                return Ok(());
+            }
+            if std::time::Instant::now() >= deadline {
+                return Err(format!("Windows aceptó el perfil, pero tras 6 segundos siguen activos {} monitor(es); se esperaban {}.", actual.len(), expected));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(150));
         }
-        return Ok(());
     }
     if profile.displays.is_empty() {
         return Err("El perfil no contiene pantallas.".to_owned());
