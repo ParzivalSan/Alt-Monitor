@@ -16,7 +16,7 @@ use windows::Win32::Graphics::Gdi::{
     EnumDisplayDevicesW, EnumDisplaySettingsW, DEVMODEW, DISPLAY_DEVICEW,
     DISPLAY_DEVICE_ATTACHED_TO_DESKTOP, DISPLAY_DEVICE_STATE_FLAGS, ENUM_CURRENT_SETTINGS,
     ChangeDisplaySettingsExW, CDS_NORESET, CDS_RESET, CDS_TEST, CDS_UPDATEREGISTRY,
-    DM_DISPLAYFREQUENCY, DM_PELSWIDTH, DM_PELSHEIGHT,
+    DM_DISPLAYFREQUENCY, DM_PELSWIDTH, DM_PELSHEIGHT, ENUM_DISPLAY_SETTINGS_MODE,
 };
 
 fn main() -> eframe::Result {
@@ -671,7 +671,7 @@ fn find_compatible_mode(device_name: &[u16], saved: &SavedDisplay) -> Result<DEV
             ..Default::default()
         };
         let found = unsafe {
-            EnumDisplaySettingsW(PCWSTR(device_name.as_ptr()), index, &mut candidate)
+            EnumDisplaySettingsW(PCWSTR(device_name.as_ptr()), ENUM_DISPLAY_SETTINGS_MODE(index as i32), &mut candidate)
         };
         if !found.as_bool() {
             break;
