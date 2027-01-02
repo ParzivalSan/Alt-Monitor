@@ -116,7 +116,7 @@ impl eframe::App for MonitorApp {
                 input.events.iter().find_map(|event| match event {
                     egui::Event::Key { key, pressed: true, modifiers, .. } => {
                         let key_name = format!("{key:?}");
-                        let is_modifier = matches!(key_name.as_str(), "Escape" | "Tab" | "Shift" | "Control" | "Alt" | "Meta");
+                        let is_modifier = matches!(key_name.as_str(), "Tab" | "Shift" | "Control" | "Alt" | "Meta");
                         if is_modifier { return None; }
                         Some(Hotkey {
                             ctrl: modifiers.ctrl,
