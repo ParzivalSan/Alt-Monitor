@@ -1,3 +1,5 @@
+#![windows_subsystem = "windows"]
+
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 
@@ -63,6 +65,7 @@ struct MonitorApp {
     tray_exit_id: muda::MenuId,
     exit_requested: bool,
     hotkey_manager: HotkeyManager,
+    last_display_poll: std::time::Instant,
 }
 
 impl MonitorApp {
@@ -84,6 +87,7 @@ impl MonitorApp {
             tray_exit_id,
             exit_requested: false,
             hotkey_manager: HotkeyManager::new(),
+            last_display_poll: std::time::Instant::now(),
         };
         app.refresh();
         app.sync_hotkeys();
@@ -142,6 +146,13 @@ impl eframe::App for MonitorApp {
                 }
             }
         }
+        // Detect hot-plug and topology changes without requiring the user to press Refresh.
+        if self.last_display_poll.elapsed() >= std::time::Duration::from_secs(2) {
+            self.refresh();
+            self.last_display_poll = std::time::Instant::now();
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(500));
+
         // Capture the next non-modifier key while a profile shortcut is being configured.
         if let Some(profile_id) = self.capture_hotkey {
             let captured = ctx.input(|input| {
@@ -553,7 +564,9 @@ fn list_displays() -> windows::core::Result<Vec<DisplayInfo>> {
             ..Default::default()
         };
 
-        // SAFETY: device is writable and cb contains the required structure size.
+        // Enumerate display adapters. Windows also returns disconnected connector
+        // targets; only devices attached to the desktop and exposing a current mode
+        // are useful as active monitors in this application.
         let found = unsafe { EnumDisplayDevicesW(PCWSTR::null(), index, &mut device, 0) };
         if !found.as_bool() {
             break;
@@ -561,18 +574,17 @@ fn list_displays() -> windows::core::Result<Vec<DisplayInfo>> {
 
         let attached =
             (device.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != DISPLAY_DEVICE_STATE_FLAGS(0);
-        let current_mode = if attached {
-            current_display_mode(&device.DeviceName)
-        } else {
-            None
-        };
-
-        displays.push(DisplayInfo {
-            name: wide_to_string(&device.DeviceString),
-            device: wide_to_string(&device.DeviceName),
-            attached,
-            current_mode,
-        });
+        if attached {
+            let current_mode = current_display_mode(&device.DeviceName);
+            if let Some(current_mode) = current_mode {
+                displays.push(DisplayInfo {
+                    name: wide_to_string(&device.DeviceString),
+                    device: wide_to_string(&device.DeviceName),
+                    attached: true,
+                    current_mode: Some(current_mode),
+                });
+            }
+        }
         index += 1;
     }
 
@@ -607,36 +619,29 @@ fn apply_profile(profile: &profiles::DisplayProfile) -> Result<(), String> {
         return Err("El perfil no contiene pantallas.".to_owned());
     }
 
-    // Validate every requested mode before staging any change.
+    // Validate that every saved target is still connected before staging changes.
+    let connected = list_displays().map_err(|error| format!("No se pudieron consultar las pantallas: {error}"))?;
+    for saved in &profile.displays {
+        if !connected.iter().any(|display| display.device.eq_ignore_ascii_case(&saved.device)) {
+            return Err(format!("La pantalla {} del perfil no está conectada. Conecta la pantalla y vuelve a intentarlo.", saved.device));
+        }
+    }
+
+    // Validate all modes first so an unsupported target cannot leave a partial profile.
     for display in &profile.displays {
         let wide: Vec<u16> = display.device.encode_utf16().chain(std::iter::once(0)).collect();
-        let mut mode = DEVMODEW {
-            dmSize: std::mem::size_of::<DEVMODEW>() as u16,
-            dmPelsWidth: display.width,
-            dmPelsHeight: display.height,
-            dmDisplayFrequency: display.refresh_rate,
-            dmFields: DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY,
-            ..Default::default()
-        };
+        let mut mode = find_compatible_mode(&wide, display)?;
         let result = unsafe {
             ChangeDisplaySettingsExW(PCWSTR(wide.as_ptr()), Some(&mut mode), None, CDS_TEST, None)
         };
         if result.0 != 0 {
-            return Err(format!("Modo no compatible para {} (código {}).", display.device, result.0));
+            return Err(format!("Windows no pudo validar la configuración de {} ({}). Prueba a guardar de nuevo el perfil con la configuración actual.", display.device, display_change_error(result.0)));
         }
     }
 
     for display in &profile.displays {
         let wide: Vec<u16> = display.device.encode_utf16().chain(std::iter::once(0)).collect();
-        let mut mode = DEVMODEW {
-            dmSize: std::mem::size_of::<DEVMODEW>() as u16,
-            dmPelsWidth: display.width,
-            dmPelsHeight: display.height,
-            dmDisplayFrequency: display.refresh_rate,
-            dmFields: DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY,
-            ..Default::default()
-        };
-        // Stage each monitor's mode first; CDS_NORESET defers the actual desktop update.
+        let mut mode = find_compatible_mode(&wide, display)?;
         let result = unsafe {
             ChangeDisplaySettingsExW(
                 PCWSTR(wide.as_ptr()),
@@ -647,23 +652,61 @@ fn apply_profile(profile: &profiles::DisplayProfile) -> Result<(), String> {
             )
         };
         if result.0 != 0 {
-            return Err(format!("Windows rechazó el modo de {} (código {}).", display.device, result.0));
+            return Err(format!("Windows rechazó el cambio de {} ({}).", display.device, display_change_error(result.0)));
         }
     }
 
     let result = unsafe {
-        ChangeDisplaySettingsExW(
-            PCWSTR::null(),
-            None,
-            None,
-            CDS_RESET,
-            None,
-        )
+        ChangeDisplaySettingsExW(PCWSTR::null(), None, None, CDS_RESET, None)
     };
     if result.0 != 0 {
-        return Err(format!("Windows no pudo activar la configuración (código {}).", result.0));
+        return Err(format!("Windows no pudo activar el perfil ({}).", display_change_error(result.0)));
     }
     Ok(())
+}
+
+fn find_compatible_mode(device_name: &[u16], saved: &SavedDisplay) -> Result<DEVMODEW, String> {
+    let mut index = 0;
+    let mut best: Option<(u32, DEVMODEW)> = None;
+    loop {
+        let mut candidate = DEVMODEW {
+            dmSize: std::mem::size_of::<DEVMODEW>() as u16,
+            ..Default::default()
+        };
+        let found = unsafe {
+            EnumDisplaySettingsW(PCWSTR(device_name.as_ptr()), index, &mut candidate)
+        };
+        if !found.as_bool() {
+            break;
+        }
+        if candidate.dmPelsWidth == saved.width && candidate.dmPelsHeight == saved.height {
+            let distance = candidate.dmDisplayFrequency.abs_diff(saved.refresh_rate);
+            if best.as_ref().is_none_or(|(best_distance, _)| distance < *best_distance) {
+                best = Some((distance, candidate));
+            }
+            if distance == 0 { break; }
+        }
+        index += 1;
+    }
+
+    let (_, mut mode) = best.ok_or_else(|| format!(
+        "La resolución {} × {} ya no está disponible en {}.",
+        saved.width, saved.height, saved.device
+    ))?;
+    mode.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY;
+    Ok(mode)
+}
+
+fn display_change_error(code: i32) -> &'static str {
+    match code {
+        -1 => "fallo del controlador (DISP_CHANGE_FAILED)",
+        -2 => "reinicio de Windows necesario",
+        -3 => "parámetros inválidos",
+        -4 => "modo no compatible",
+        -5 => "modo no compatible con el controlador",
+        -6 => "configuración no compatible",
+        _ => "error de configuración de pantalla",
+    }
 }
 
 fn format_refresh_rate(rate: u32) -> String {
