@@ -8,7 +8,7 @@ use windows::Win32::Graphics::Gdi::{
 };
 
 fn main() {
-    println!("ALT+MONITOR — connected displays");
+    println!("CTRL+ALT+MONITOR — connected displays");
     println!("--------------------------------");
 
     match list_displays() {
