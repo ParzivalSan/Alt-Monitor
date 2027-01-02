@@ -385,6 +385,16 @@ impl eframe::App for MonitorApp {
                                     ui.label(egui::RichText::new(&profile.name).strong().color(TEXT));
                                     let shortcut = profile.hotkey.as_ref().map(Hotkey::label).unwrap_or_else(|| "Sin atajo".into());
                                     ui.label(egui::RichText::new(format!("{} pantalla(s) · {shortcut}", profile.displays.len())).size(10.0).color(MUTED));
+                                    for saved in &profile.displays {
+                                        let monitor_name = self.displays.iter()
+                                            .find(|display| display.device.eq_ignore_ascii_case(&saved.device))
+                                            .map(|display| display.name.as_str())
+                                            .unwrap_or(saved.device.as_str());
+                                        ui.label(egui::RichText::new(format!(
+                                            "{}: {} × {} @ {} Hz",
+                                            monitor_name, saved.width, saved.height, saved.refresh_rate
+                                        )).size(9.0).color(MUTED));
+                                    }
                                 });
                                 if ui.small_button("Aplicar").clicked() { apply_id = Some(profile.id); }
                                 if ui.small_button("Atajo").clicked() { self.capture_hotkey = Some(profile.id); }
@@ -574,9 +584,16 @@ fn list_displays() -> windows::core::Result<Vec<DisplayInfo>> {
         if attached {
             let current_mode = current_display_mode(&device.DeviceName);
             if let Some(current_mode) = current_mode {
+                let device_id = wide_to_string(&device.DeviceName);
+                let name = monitor_friendly_name(&device.DeviceName)
+                    .filter(|value| !value.trim().is_empty())
+                    .unwrap_or_else(|| {
+                        let adapter_name = wide_to_string(&device.DeviceString);
+                        if adapter_name.trim().is_empty() { device_id.clone() } else { adapter_name }
+                    });
                 displays.push(DisplayInfo {
-                    name: wide_to_string(&device.DeviceString),
-                    device: wide_to_string(&device.DeviceName),
+                    name,
+                    device: device_id,
                     attached: true,
                     current_mode: Some(current_mode),
                 });
@@ -586,6 +603,30 @@ fn list_displays() -> windows::core::Result<Vec<DisplayInfo>> {
     }
 
     Ok(displays)
+}
+
+fn monitor_friendly_name(adapter_name: &[u16; 32]) -> Option<String> {
+    let mut index = 0;
+    loop {
+        let mut monitor = DISPLAY_DEVICEW {
+            cb: std::mem::size_of::<DISPLAY_DEVICEW>() as u32,
+            ..Default::default()
+        };
+        // Enumerate the physical monitor attached to this display adapter.
+        let found = unsafe {
+            EnumDisplayDevicesW(PCWSTR(adapter_name.as_ptr()), index, &mut monitor, 1)
+        };
+        if !found.as_bool() {
+            return None;
+        }
+        let name = wide_to_string(&monitor.DeviceString);
+        if !name.trim().is_empty()
+            && (monitor.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) != DISPLAY_DEVICE_STATE_FLAGS(0)
+        {
+            return Some(name);
+        }
+        index += 1;
+    }
 }
 
 fn current_display_mode(device_name: &[u16; 32]) -> Option<DisplayMode> {
@@ -658,6 +699,30 @@ fn apply_profile(profile: &profiles::DisplayProfile) -> Result<(), String> {
     };
     if result.0 != 0 {
         return Err(format!("Windows no pudo activar el perfil ({}).", display_change_error(result.0)));
+    }
+
+    // Do not report success until Windows reports the requested mode on every display.
+    let actual = list_displays().map_err(|error| format!("Windows aceptó el cambio, pero no se pudo verificar el resultado: {error}"))?;
+    let mut mismatches = Vec::new();
+    for saved in &profile.displays {
+        let Some(display) = actual.iter().find(|display| display.device.eq_ignore_ascii_case(&saved.device)) else {
+            mismatches.push(format!("{}: no detectado tras aplicar", saved.device));
+            continue;
+        };
+        let Some(mode) = &display.current_mode else {
+            mismatches.push(format!("{}: modo actual no disponible", display.name));
+            continue;
+        };
+        if mode.width != saved.width || mode.height != saved.height || mode.refresh_rate.abs_diff(saved.refresh_rate) > 1 {
+            mismatches.push(format!(
+                "{}: solicitado {} × {} @ {} Hz, actual {} × {} @ {} Hz",
+                display.name, saved.width, saved.height, saved.refresh_rate,
+                mode.width, mode.height, mode.refresh_rate
+            ));
+        }
+    }
+    if !mismatches.is_empty() {
+        return Err(format!("Windows no ha aplicado completamente el perfil: {}", mismatches.join("; ")));
     }
     Ok(())
 }
