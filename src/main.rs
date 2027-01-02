@@ -11,7 +11,7 @@ use muda::MenuEvent;
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayDevicesW, EnumDisplaySettingsW, DEVMODEW, DISPLAY_DEVICEW,
     DISPLAY_DEVICE_ATTACHED_TO_DESKTOP, DISPLAY_DEVICE_STATE_FLAGS, ENUM_CURRENT_SETTINGS,
-    ChangeDisplaySettingsExW, CDS_NORESET, CDS_RESET, CDS_UPDATEREGISTRY,
+    ChangeDisplaySettingsExW, CDS_NORESET, CDS_RESET, CDS_TEST, CDS_UPDATEREGISTRY,
     DM_DISPLAYFREQUENCY, DM_PELSWIDTH, DM_PELSHEIGHT,
 };
 
@@ -51,6 +51,8 @@ struct MonitorApp {
     error: Option<String>,
     profiles: ProfileStore,
     profile_name: String,
+    rename_profile_id: Option<u64>,
+    rename_profile_name: String,
     profile_message: Option<String>,
     capture_hotkey: Option<u64>,
     _tray_icon: Option<TrayIcon>,
@@ -69,6 +71,8 @@ impl MonitorApp {
             error: None,
             profiles: ProfileStore::load(),
             profile_name: String::new(),
+            rename_profile_id: None,
+            rename_profile_name: String::new(),
             profile_message: None,
             capture_hotkey: None,
             _tray_icon: tray_icon,
@@ -310,7 +314,7 @@ impl eframe::App for MonitorApp {
                                 });
                                 if ui.small_button("Aplicar").clicked() { apply_id = Some(profile.id); }
                                 if ui.small_button("Atajo").clicked() { self.capture_hotkey = Some(profile.id); }
-                                if ui.small_button("Renombrar").clicked() { rename_id = Some(profile.id); }
+                                if ui.small_button("Renombrar").clicked() { self.rename_profile_id = Some(profile.id); self.rename_profile_name = profile.name.clone(); }
                                 if ui.small_button("×").clicked() { delete_id = Some(profile.id); }
                             });
                             if self.capture_hotkey == Some(profile.id) {
@@ -333,11 +337,25 @@ impl eframe::App for MonitorApp {
                             self.profiles.profiles.retain(|p| p.id != id);
                             self.save_profiles();
                         }
-                        if let Some(id) = rename_id {
-                            if let Some(profile) = self.profiles.profiles.iter_mut().find(|p| p.id == id) {
-                                profile.name.push_str(" (editado)");
-                            }
-                            self.save_profiles();
+                        if let Some(id) = self.rename_profile_id {
+                            ui.horizontal(|ui| {
+                                ui.add(egui::TextEdit::singleline(&mut self.rename_profile_name).hint_text("Nuevo nombre").desired_width(170.0));
+                                if ui.small_button("Guardar nombre").clicked() {
+                                    let name = self.rename_profile_name.trim().to_owned();
+                                    if !name.is_empty() {
+                                        if let Some(profile) = self.profiles.profiles.iter_mut().find(|p| p.id == id) {
+                                            profile.name = name;
+                                        }
+                                        self.rename_profile_id = None;
+                                        self.save_profiles();
+                                    } else {
+                                        self.profile_message = Some("El nombre no puede estar vacío.".to_owned());
+                                    }
+                                }
+                                if ui.small_button("Cancelar").clicked() {
+                                    self.rename_profile_id = None;
+                                }
+                            });
                         }
                         if let Some(message) = &self.profile_message {
                             ui.add_space(6.0);
@@ -522,6 +540,25 @@ fn current_display_mode(device_name: &[u16; 32]) -> Option<DisplayMode> {
 fn apply_profile(profile: &profiles::DisplayProfile) -> Result<(), String> {
     if profile.displays.is_empty() {
         return Err("El perfil no contiene pantallas.".to_owned());
+    }
+
+    // Validate every requested mode before staging any change.
+    for display in &profile.displays {
+        let wide: Vec<u16> = display.device.encode_utf16().chain(std::iter::once(0)).collect();
+        let mut mode = DEVMODEW {
+            dmSize: std::mem::size_of::<DEVMODEW>() as u16,
+            dmPelsWidth: display.width,
+            dmPelsHeight: display.height,
+            dmDisplayFrequency: display.refresh_rate,
+            dmFields: DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY,
+            ..Default::default()
+        };
+        let result = unsafe {
+            ChangeDisplaySettingsExW(PCWSTR(wide.as_ptr()), Some(&mut mode), None, CDS_TEST, None)
+        };
+        if result.0 != 0 {
+            return Err(format!("Modo no compatible para {} (código {}).", display.device, result.0));
+        }
     }
 
     for display in &profile.displays {
