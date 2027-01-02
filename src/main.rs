@@ -12,7 +12,7 @@ use profiles::{Hotkey, ProfileStore, SavedDisplay};
 use hotkeys::{HotkeyManager, HotkeyEvent};
 use windows::core::PCWSTR;
 use tray_icon::{menu::{Menu, MenuItem}, Icon, TrayIcon, TrayIconBuilder};
-use muda::MenuEvent;
+use tray_icon::menu::MenuEvent;
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayDevicesW, EnumDisplaySettingsW, DEVMODEW, DISPLAY_DEVICEW,
     DISPLAY_DEVICE_ATTACHED_TO_DESKTOP, DISPLAY_DEVICE_STATE_FLAGS, ENUM_CURRENT_SETTINGS,
@@ -63,8 +63,8 @@ struct MonitorApp {
     capture_hotkey: Option<u64>,
     _tray_icon: Option<TrayIcon>,
     tray_error: Option<String>,
-    tray_show_id: muda::MenuId,
-    tray_exit_id: muda::MenuId,
+    tray_show_id: tray_icon::menu::MenuId,
+    tray_exit_id: tray_icon::menu::MenuId,
     exit_requested: bool,
     hotkey_manager: HotkeyManager,
     last_display_poll: std::time::Instant,
@@ -480,7 +480,7 @@ impl eframe::App for MonitorApp {
     }
 }
 
-fn create_tray_icon() -> (Option<TrayIcon>, muda::MenuId, muda::MenuId, Option<String>) {
+fn create_tray_icon() -> (Option<TrayIcon>, tray_icon::menu::MenuId, tray_icon::menu::MenuId, Option<String>) {
     let menu = Menu::new();
     let show = MenuItem::new("Abrir CTRL+ALT+MONITOR", true, None);
     let exit = MenuItem::new("Salir", true, None);
