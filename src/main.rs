@@ -671,7 +671,7 @@ fn find_compatible_mode(device_name: &[u16], saved: &SavedDisplay) -> Result<DEV
             ..Default::default()
         };
         let found = unsafe {
-            EnumDisplaySettingsW(PCWSTR(device_name.as_ptr()), ENUM_DISPLAY_SETTINGS_MODE(index as i32), &mut candidate)
+            EnumDisplaySettingsW(PCWSTR(device_name.as_ptr()), ENUM_DISPLAY_SETTINGS_MODE(index as u32), &mut candidate)
         };
         if !found.as_bool() {
             break;
