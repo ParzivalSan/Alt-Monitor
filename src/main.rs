@@ -110,6 +110,40 @@ impl MonitorApp {
 
 impl eframe::App for MonitorApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Capture the next non-modifier key while a profile shortcut is being configured.
+        if let Some(profile_id) = self.capture_hotkey {
+            let captured = ctx.input(|input| {
+                input.events.iter().find_map(|event| match event {
+                    egui::Event::Key { key, pressed: true, modifiers, .. } => {
+                        let key_name = format!("{key:?}");
+                        let is_modifier = matches!(key_name.as_str(), "Escape" | "Tab" | "Shift" | "Control" | "Alt" | "Meta");
+                        if is_modifier { return None; }
+                        Some(Hotkey {
+                            ctrl: modifiers.ctrl,
+                            alt: modifiers.alt,
+                            shift: modifiers.shift,
+                            win: modifiers.mac_cmd,
+                            key: key_name,
+                        })
+                    }
+                    _ => None,
+                })
+            });
+            if let Some(hotkey) = captured {
+                if hotkey.key == "Escape" {
+                    self.capture_hotkey = None;
+                    self.profile_message = Some("Captura de atajo cancelada.".to_owned());
+                } else if !hotkey.is_valid() {
+                    self.profile_message = Some("Combinación no válida. Usa al menos un modificador.".to_owned());
+                } else if self.profiles.profiles.iter().any(|p| p.id != profile_id && p.hotkey.as_ref() == Some(&hotkey)) {
+                    self.profile_message = Some("Ese atajo ya está asignado a otro perfil.".to_owned());
+                } else if let Some(profile) = self.profiles.profiles.iter_mut().find(|p| p.id == profile_id) {
+                    profile.hotkey = Some(hotkey);
+                    self.capture_hotkey = None;
+                    self.save_profiles();
+                }
+            }
+        }
         while let Ok(event) = MenuEvent::receiver().try_recv() {
             if event.id == self.tray_show_id {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
@@ -317,7 +351,7 @@ impl eframe::App for MonitorApp {
                                 if ui.small_button("×").clicked() { delete_id = Some(profile.id); }
                             });
                             if self.capture_hotkey == Some(profile.id) {
-                                ui.colored_label(CYAN, "Pulsa la combinación de teclas…");
+                                ui.colored_label(CYAN, "Pulsa la combinación (Esc para cancelar)…");
                             }
                         }
                         if let Some(id) = apply_id {
@@ -382,7 +416,7 @@ fn create_tray_icon() -> (Option<TrayIcon>, muda::MenuId, muda::MenuId) {
     let pixels = vec![
 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,235,245,255,0,235,245,255,0,235,245,255,0,235,245,255,0,235,245,255,0,235,245,255,0,235,245,255,0,235,245,255,0,235,245,255,0,235,245,255,0,235,245,255,0,235,245,255,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,235,245,255,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,235,245,255,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,235,245,255,0,0,0,0,12,22,43,255,12,22,43,255,12,22,43,255,12,22,43,255,12,22,43,255,12,22,43,255,12,22,43,255,12,22,43,255,0,0,0,0,0,235,245,255,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,235,245,255,0,0,0,0,12,22,43,255,0,145,165,255,0,145,165,255,0,145,165,255,0,145,165,255,0,145,165,255,0,145,165,255,12,22,43,255,0,0,0,0,0,235,245,255,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,235,245,255,0,0,0,0,12,22,43,255,12,22,43,255,12,22,43,255,12,22,43,255,12,22,43,255,12,22,43,255,12,22,43,255,12,22,43,255,0,0,0,0,0,235,245,255,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,235,245,255,0,0,0,0,12,22,43,255,12,22,43,255,12,22,43,255,12,22,43,255,12,22,43,255,12,22,43,255,12,22,43,255,12,22,43,255,0,0,0,0,0,235,245,255,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,235,245,255,0,0,0,0,12,22,43,255,12,22,43,255,12,22,43,255,12,22,43,255,12,22,43,255,12,22,43,255,12,22,43,255,12,22,43,255,0,0,0,0,0,235,245,255,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,235,245,255,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,235,245,255,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,235,245,255,0,235,245,255,0,235,245,255,0,235,245,255,0,235,245,255,0,235,245,255,0,235,245,255,0,235,245,255,0,235,245,255,0,235,245,255,0,235,245,255,0,235,245,255,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,235,245,255,0,235,245,255,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,235,245,255,0,235,245,255,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,235,245,255,0,235,245,255,0,235,245,255,0,235,245,255,0,235,245,255,0,235,245,255,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0
     ];
-    let tray = Icon::from_rgba(pixels, 4, 4).ok().and_then(|icon| {
+    let tray = Icon::from_rgba(pixels, 16, 16).ok().and_then(|icon| {
         TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip("CTRL+ALT+MONITOR").with_icon(icon).build().ok()
     });
     (tray, show_id, exit_id)
