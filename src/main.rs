@@ -2,7 +2,7 @@ use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 
 use eframe::egui;
-use windows::core::PCWSTR;
+mod profiles;\n\nuse profiles::{Hotkey, ProfileStore, SavedDisplay};\nuse windows::core::PCWSTR;
 use windows::Win32::Graphics::Gdi::{
     EnumDisplayDevicesW, EnumDisplaySettingsW, DEVMODEW, DISPLAY_DEVICEW,
     DISPLAY_DEVICE_ATTACHED_TO_DESKTOP, DISPLAY_DEVICE_STATE_FLAGS, ENUM_CURRENT_SETTINGS,
@@ -71,7 +71,7 @@ impl MonitorApp {
         }
     }
 
-    fn selected_display(&self) -> Option<&DisplayInfo> {
+    fn save_profiles(&mut self) {\n        self.profile_message = Some(match self.profiles.save() { Ok(()) => "Perfiles guardados".to_owned(), Err(e) => format!("Error al guardar: {e}") });\n    }\n\n    fn selected_display(&self) -> Option<&DisplayInfo> {
         self.displays.get(self.selected)
     }
 }
@@ -233,13 +233,61 @@ impl eframe::App for MonitorApp {
                     right.add_space(18.0);
                     section_header(right, "PERFILES", VIOLET);
                     cyber_panel(right, |ui| {
-                        ui.label(egui::RichText::new("Los perfiles guardados llegarán en la siguiente fase.").size(12.0).color(MUTED));
-                        ui.add_space(12.0);
-                        ui.horizontal_wrapped(|ui| {
-                            profile_chip(ui, "▣  TRABAJO");
-                            profile_chip(ui, "◇  GAMING");
-                            profile_chip(ui, "✈  SIMULADOR");
+                        ui.horizontal(|ui| {
+                            ui.label(egui::RichText::new("Guardar configuración actual").size(12.0).strong().color(TEXT));
                         });
+                        ui.horizontal(|ui| {
+                            ui.add(egui::TextEdit::singleline(&mut self.profile_name).hint_text("Nombre del perfil").desired_width(170.0));
+                            if neon_button(ui, "＋ GUARDAR", CYAN).clicked() {
+                                let name = self.profile_name.trim().to_owned();
+                                let saved: Vec<SavedDisplay> = self.displays.iter().filter(|d| d.attached).filter_map(|d| d.current_mode.as_ref().map(|m| SavedDisplay {
+                                    device: d.device.clone(), width: m.width, height: m.height, refresh_rate: m.refresh_rate,
+                                })).collect();
+                                if name.is_empty() || saved.is_empty() {
+                                    self.profile_message = Some("Indica un nombre y asegúrate de tener monitores activos".to_owned());
+                                } else {
+                                    self.profiles.add(name, saved);
+                                    self.profile_name.clear();
+                                    self.save_profiles();
+                                }
+                            }
+                        });
+                        ui.add_space(10.0);
+                        let mut delete_id = None;
+                        let mut rename_id = None;
+                        for profile in &self.profiles.profiles {
+                            ui.separator();
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.label(egui::RichText::new(&profile.name).strong().color(TEXT));
+                                    let shortcut = profile.hotkey.as_ref().map(Hotkey::label).unwrap_or_else(|| "Sin atajo".into());
+                                    ui.label(egui::RichText::new(format!("{} pantalla(s) · {shortcut}", profile.displays.len())).size(10.0).color(MUTED));
+                                });
+                                if ui.small_button("Atajo").clicked() { self.capture_hotkey = Some(profile.id); }
+                                if ui.small_button("Renombrar").clicked() { rename_id = Some(profile.id); }
+                                if ui.small_button("×").clicked() { delete_id = Some(profile.id); }
+                            });
+                            if self.capture_hotkey == Some(profile.id) {
+                                ui.colored_label(CYAN, "Pulsa la combinación de teclas…");
+                            }
+                        }
+                        if let Some(id) = delete_id {
+                            self.profiles.profiles.retain(|p| p.id != id);
+                            self.save_profiles();
+                        }
+                        if let Some(id) = rename_id {
+                            if let Some(profile) = self.profiles.profiles.iter_mut().find(|p| p.id == id) {
+                                profile.name.push_str(" (editado)");
+                            }
+                            self.save_profiles();
+                        }
+                        if let Some(message) = &self.profile_message {
+                            ui.add_space(6.0);
+                            ui.label(egui::RichText::new(message).size(10.0).color(CYAN));
+                        }
+                        if self.profiles.profiles.is_empty() {
+                            ui.label(egui::RichText::new("Todavía no hay perfiles guardados.").size(11.0).color(MUTED));
+                        }
                     });
                 });
                 ui.add_space(12.0);
